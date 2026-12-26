@@ -1,0 +1,75 @@
+name: Sync DaemonStore Catalogs
+
+on:
+  schedule:
+    # Run daily at 04:00 UTC
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      dlps_all:
+        description: 'Scan ALL PS5 pages on dlpsgame.com in polite chunks (initial full backfill)'
+        type: boolean
+        required: false
+        default: false
+      dlps_max_pages:
+        description: 'Max category pages to scan on dlpsgame.com/category/ps5/ (when dlps_all is false)'
+        required: false
+        default: '12'
+      dlps_max_games:
+        description: 'Max new PS5 game pages to fetch on dlpsgame.com in this run (when dlps_all is false)'
+        required: false
+        default: '220'
+      switch_all:
+        description: 'Scan ALL Switch pages on romslab.com in chunks'
+        type: boolean
+        required: false
+        default: false
+      switch_max_pages:
+        description: 'Max WordPress pages to scan on romslab.com (when switch_all is false)'
+        required: false
+        default: '40'
+      switch_max_posts:
+        description: 'Max new Switch posts to fetch download links for in this run (when switch_all is false)'
+        required: false
+        default: '300'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run DLPSGame (FDLPSTeam) & Switch (romslab) scrapers
+        env:
+          DLPS_ALL: ${{ github.event.inputs.dlps_all || 'false' }}
+          DLPS_MAX_PAGES: ${{ github.event.inputs.dlps_max_pages || '12' }}
+          DLPS_MAX_GAMES: ${{ github.event.inputs.dlps_max_games || '220' }}
+          SWITCH_ALL: ${{ github.event.inputs.switch_all || 'false' }}
+          SWITCH_MAX_PAGES: ${{ github.event.inputs.switch_max_pages || '40' }}
+          SWITCH_MAX_POSTS: ${{ github.event.inputs.switch_max_posts || '300' }}
+        run: |
+          ARGS="--dlps-max-pages $DLPS_MAX_PAGES --dlps-max-games $DLPS_MAX_GAMES --switch-max-pages $SWITCH_MAX_PAGES --switch-max-posts $SWITCH_MAX_POSTS"
+          if [ "$DLPS_ALL" = "true" ]; then ARGS="$ARGS --dlps-all"; fi
+          if [ "$SWITCH_ALL" = "true" ]; then ARGS="$ARGS --switch-all"; fi
+          python scripts/sync_catalogs.py $ARGS
+
+      - name: Commit & push updated catalogs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalogs/
+          if git diff --cached --quiet; then
+            echo "No catalog changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: sync catalogs ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+          git push
